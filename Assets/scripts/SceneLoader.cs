@@ -8,8 +8,6 @@ namespace Game {
 	public class SceneLoader : MonoBehaviour {
 
 		private const string MainMenuSceneName = "main_menu";
-		private static int MIN_LEVEL_IDX = 2;
-		private static int MAX_LEVEL_IDX = 5;
 
 		public void LoadScene(int index) {
 			// End-game Leave Level uses build index 1 — both peers exit together.
@@ -46,6 +44,9 @@ namespace Game {
 		}
 
 		public void LoadSceneByName(string sceneName) {
+			// 1v1 flow: level clicks on the level-select screen are consumed by
+			// the multiplayer pick (pre-room choice, or in-room master re-pick).
+			if (Multiplayer.MultiplayerLevelSelection.HandleLevelPick(sceneName)) return;
 			SceneManager.LoadScene(sceneName);
 		}
 
@@ -63,8 +64,13 @@ namespace Game {
 		}
 
 		public void LoadRandomScene() {
-			int scene_idx = Random.Range(MIN_LEVEL_IDX,MAX_LEVEL_IDX);
-			SceneManager.LoadScene(scene_idx);
+			// By name: the old build-index range predates the current scene order
+			// and could land on menu scenes. In the 1v1 flow random pins to
+			// level_1 until every level is multiplayer-capable (S3 Phase B).
+			bool multiplayerPick = Multiplayer.MultiplayerLevelSelection.PickingForMultiplayer
+				|| PhotonNetwork.InRoom;
+			int levelNumber = multiplayerPick ? 1 : Random.Range(1, 6);
+			LoadSceneByName("level_" + levelNumber);
 		}
 	}
 }

@@ -43,6 +43,7 @@ namespace Multiplayer
         public bool IsConnectedToMaster => PhotonNetwork.IsConnected;
         public bool IsInRoom => PhotonNetwork.InRoom;
         public bool HasQueuedJoin => !string.IsNullOrEmpty(pendingRoomToJoin);
+        public bool HasQueuedCreate => pendingCreateRoom;
 
         private void Start()
         {
@@ -61,6 +62,16 @@ namespace Multiplayer
                 Debug.Log($"[Multiplayer] Editor override: will join room '{pendingRoomToJoin}'.");
             }
 #endif
+
+            // S3: a host who picked a level on the level-select screen lands here
+            // to host immediately — the lobby's first state is the copy-room-ID
+            // screen, no extra "Create room" click. A queued URL join wins: that
+            // peer is a guest regardless of any stale pick.
+            if (MultiplayerLevelSelection.HasChosenLevel && string.IsNullOrEmpty(pendingRoomToJoin))
+            {
+                pendingCreateRoom = true;
+                Debug.Log($"[Multiplayer] Auto-hosting for picked level '{MultiplayerLevelSelection.ChosenLevel}'.");
+            }
 
             if (PhotonNetwork.IsConnected)
             {
@@ -120,6 +131,8 @@ namespace Multiplayer
         /// <summary>Disconnect from Photon and load the main menu scene.</summary>
         public void ReturnToMainMenu()
         {
+            MultiplayerLevelSelection.Clear();
+
             if (PhotonNetwork.InRoom)
             {
                 CloseHostedRoomIfMaster();
@@ -213,6 +226,11 @@ namespace Multiplayer
 
             MultiplayerColorAssignment.ClearLocalColorClaim();
             MultiplayerColorAssignment.ClaimForLocalPlayer();
+
+            // A guest's level pick is irrelevant — the master's choice decides the
+            // scene, and a stale guest pick must never leak into TryLoadGameScene.
+            if (!PhotonNetwork.IsMasterClient)
+                MultiplayerLevelSelection.ClearChoice();
 
             if (PhotonNetwork.IsMasterClient)
             {
@@ -344,13 +362,19 @@ namespace Multiplayer
         private void TryLoadGameScene()
         {
             if (!PhotonNetwork.IsMasterClient) return;
-            if (string.IsNullOrEmpty(gameSceneName)) return;
             if (PhotonNetwork.CurrentRoom == null) return;
             if (PhotonNetwork.CurrentRoom.PlayerCount < PhotonNetwork.CurrentRoom.MaxPlayers) return;
-            if (SceneManager.GetActiveScene().name == gameSceneName) return;
 
-            Debug.Log($"[Multiplayer] Room full. Loading game scene '{gameSceneName}'.");
-            PhotonNetwork.LoadLevel(gameSceneName);
+            // S3: the host's pre-hosting pick wins; the serialized name is the
+            // fallback for flows that never passed the level-select screen.
+            string targetScene = MultiplayerLevelSelection.HasChosenLevel
+                ? MultiplayerLevelSelection.ResolveMultiplayerScene(MultiplayerLevelSelection.ChosenLevel)
+                : gameSceneName;
+            if (string.IsNullOrEmpty(targetScene)) return;
+            if (SceneManager.GetActiveScene().name == targetScene) return;
+
+            Debug.Log($"[Multiplayer] Room full. Loading game scene '{targetScene}'.");
+            PhotonNetwork.LoadLevel(targetScene);
         }
 
         public override void OnJoinRoomFailed(short returnCode, string message)
@@ -396,7 +420,7 @@ namespace Multiplayer
             return SceneManager.GetActiveScene().name == MultiplayerSceneNames.LobbySceneName;
         }
 
-        private static string ReadRoomFromUrl(string absoluteUrl)
+        public static string ReadRoomFromUrl(string absoluteUrl)
         {
             if (string.IsNullOrEmpty(absoluteUrl)) return null;
             int q = absoluteUrl.IndexOf('?');

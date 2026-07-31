@@ -99,6 +99,10 @@ in MP with full functionality (synced platforms, kills, pause/exit, grenades, pi
    is written as a room property (or just `PhotonNetwork.LoadLevel(picked)` — with
    `AutomaticallySyncScene = true` the guest follows automatically). Guest sees a
    "Master is choosing a level…" state, NOT a dead screen.
+   **[DONE 2026-08-01, user-revised flow: host picks BEFORE hosting** (1v1 → level_menu in
+   pick mode → lobby auto-hosts straight to the copy-room-ID screen) **+ game-over "Change
+   Level" (master re-picks; guest dragged along, inert). See AGENT_CONTEXT 2026-08-01
+   (night). Awaiting playtest.]
 2. **Per-level MP enablement.** `level_1-multiplayer` is the template. Each level needs:
    - the Bootstrap object (`MultiplayerSpawner` + `PowerupSpawner` + scene-gate name —
      `MultiplayerSpawner` has a "only spawn when this scene is active" gate that must

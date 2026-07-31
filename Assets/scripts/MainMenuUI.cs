@@ -7,7 +7,7 @@ namespace Game
 	public class MainMenuUI : MonoBehaviour
 	{
 		private const string MultiplayerScene = "Multiplayer";
-		private const string SinglePlayerScene = "level_menu";
+		private const string LevelMenuScene = "level_menu";
 
 		[SerializeField] private Button singlePlayerButton;
 		[SerializeField] private Button multiplayerButton;
@@ -25,11 +25,37 @@ namespace Game
 			if (multiplayerButton == null)
 				multiplayerButton = transform.Find("multiplayer button")?.GetComponent<Button>();
 
-			WireButton(singlePlayerButton, SinglePlayerScene);
-			WireButton(multiplayerButton, MultiplayerScene);
+			// Every path home passes the main menu, so this is the reliable
+			// reset point for an abandoned 1v1 level pick.
+			Multiplayer.MultiplayerLevelSelection.Clear();
+
+			WireButton(singlePlayerButton, OnSinglePlayerClicked);
+			WireButton(multiplayerButton, OnMultiplayerClicked);
 		}
 
-		private void WireButton(Button button, string sceneName)
+		private void OnSinglePlayerClicked()
+		{
+			sceneLoader.LoadSceneByName(LevelMenuScene);
+		}
+
+		// 1v1: the host picks the level BEFORE hosting, so the button routes
+		// through the level-select screen in pick mode. Guests arriving from a
+		// shared ?room= link skip the pick — the level is the host's to choose,
+		// and the lobby auto-joins from the URL.
+		private void OnMultiplayerClicked()
+		{
+			if (!string.IsNullOrEmpty(
+				    Multiplayer.MultiplayerBootstrap.ReadRoomFromUrl(Application.absoluteURL)))
+			{
+				sceneLoader.LoadSceneByName(MultiplayerScene);
+				return;
+			}
+
+			Multiplayer.MultiplayerLevelSelection.BeginPick();
+			sceneLoader.LoadSceneByName(LevelMenuScene);
+		}
+
+		private void WireButton(Button button, UnityEngine.Events.UnityAction onClick)
 		{
 			if (button == null) return;
 
@@ -59,7 +85,7 @@ namespace Game
 				label.color = new Color(0.15f, 0.15f, 0.15f, 1f);
 
 			button.onClick.RemoveAllListeners();
-			button.onClick.AddListener(() => sceneLoader.LoadSceneByName(sceneName));
+			button.onClick.AddListener(onClick);
 		}
 	}
 }

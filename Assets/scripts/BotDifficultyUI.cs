@@ -1,3 +1,4 @@
+using Photon.Pun;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -9,6 +10,11 @@ namespace Game
 	// Up/Down arrows, W/S or a gamepad stick step the tier; the ◀ ▶ buttons
 	// are mouse-clickable. Level navigation on this screen is horizontal, so
 	// the vertical axis is free. The choice persists via BotDifficulty.
+	//
+	// S3: this screen doubles as the 1v1 level picker. Bot difficulty is a
+	// single-player concept, so in the 1v1 flows the stepper is replaced by a
+	// mode hint (and, pre-room, a join-with-a-code escape hatch so a guest who
+	// only has a room code isn't forced through a meaningless level pick).
 	public class BotDifficultyUI : MonoBehaviour
 	{
 		private const float AxisThreshold = 0.3f;
@@ -20,12 +26,33 @@ namespace Game
 		{
 			var canvas = FindObjectOfType<Canvas>();
 			if (canvas == null) return;
+
+			if (PhotonNetwork.InRoom)
+			{
+				// Mid-session re-pick: the master chooses; the guest was dragged
+				// here by the synced-scene property and their clicks are inert.
+				BuildHint(canvas.transform, PhotonNetwork.IsMasterClient
+					? "1v1 — PICK THE NEXT LEVEL"
+					: "HOST IS PICKING THE LEVEL...");
+				return;
+			}
+
+			if (Multiplayer.MultiplayerLevelSelection.PickingForMultiplayer)
+			{
+				BuildHint(canvas.transform, "1v1 — PICK A LEVEL TO HOST");
+				BuildJoinInsteadButton(canvas.transform);
+				return;
+			}
+
 			BuildRow(canvas.transform);
 			RefreshValue();
 		}
 
 		private void Update()
 		{
+			// The stepper only exists in single-player mode (see Start).
+			if (_valueText == null) return;
+
 			if (Input.GetKeyDown(KeyCode.UpArrow) || Input.GetKeyDown(KeyCode.W))
 				Step(+1);
 			else if (Input.GetKeyDown(KeyCode.DownArrow) || Input.GetKeyDown(KeyCode.S))
@@ -64,6 +91,39 @@ namespace Game
 		}
 
 		// ---- runtime UI construction --------------------------------------
+
+		private void BuildHint(Transform canvas, string message)
+		{
+			var row = CreateRect("MultiplayerPickHint", canvas);
+			row.anchorMin = new Vector2(0.5f, 0f);
+			row.anchorMax = new Vector2(0.5f, 0f);
+			row.pivot = new Vector2(0.5f, 0f);
+			row.anchoredPosition = new Vector2(0f, 28f);
+			row.sizeDelta = new Vector2(720f, 44f);
+			MakeText(row, "Hint", message, 26, FontStyle.Bold,
+				Vector2.zero, new Vector2(720f, 44f));
+		}
+
+		// A guest holding a room code shouldn't have to pick a level first:
+		// this drops the pick and goes straight to the lobby's join field
+		// (no chosen level → the lobby does NOT auto-host).
+		private void BuildJoinInsteadButton(Transform canvas)
+		{
+			var row = CreateRect("JoinWithCodeRow", canvas);
+			row.anchorMin = new Vector2(0.5f, 0f);
+			row.anchorMax = new Vector2(0.5f, 0f);
+			row.pivot = new Vector2(0.5f, 0f);
+			row.anchoredPosition = new Vector2(0f, 76f);
+			row.sizeDelta = new Vector2(720f, 40f);
+			var text = MakeText(row, "JoinWithCode", "HAVE A ROOM CODE? JOIN A GAME ▶", 22,
+				FontStyle.Normal, Vector2.zero, new Vector2(720f, 40f));
+			AddTextButton(text, () =>
+			{
+				Multiplayer.MultiplayerLevelSelection.Clear();
+				UnityEngine.SceneManagement.SceneManager.LoadScene(
+					Multiplayer.MultiplayerSceneNames.LobbySceneName);
+			});
+		}
 
 		private void BuildRow(Transform canvas)
 		{

@@ -149,6 +149,60 @@ When you (a future agent) work on this repo:
 
 <!-- Newest entries on top. Append ABOVE the consolidated 2026-05-22 entry. -->
 
+### 2026-08-01 (night) — S3 Phase A IMPLEMENTED: pick-level-before-hosting + game-over Change Level (code-only; awaiting user playtest)
+
+**Advisor-reviewed** (Fable advisor consult, user-approved): architecture OK'd; four findings
+folded in — (1) Change Level must use the deferred async loader (a synchronous LoadScene on
+the game-over path re-arms the documented 6000.4-macOS native deadlock), (2) the pause menu
+shares EndMenuManager and contains a legacy "LeaveLevel button", so the runtime clone is
+gated on `gameObject.name == Values.END_GAME_MENU_GAMEOBJ_NAME`, (3) URL-joining guests must
+skip the pick screen + a "join with a code" escape hatch added for typed-code guests,
+(4) guest-Replay race during the master's level_menu hop closed with a lock RPC
+(`RPCLockEndMenuForLevelPick` — must disable the EndMenuManager component, because the
+gamepad path calls `onClick.Invoke()` which IGNORES `Button.interactable`).
+
+**The flow now:**
+- main_menu 1v1 → level_menu in pick mode (difficulty stepper hidden; hint "1v1 — PICK A
+  LEVEL TO HOST" + "HAVE A ROOM CODE? JOIN A GAME ▶" button which Clear()s and goes to the
+  lobby's Browse/join UI). If the URL has ?room=, 1v1 skips the pick → lobby auto-joins.
+- Level click → `SceneLoader.LoadSceneByName` → `MultiplayerLevelSelection.HandleLevelPick`
+  (new static carrier, Assets/scripts/Multiplayer/MultiplayerLevelSelection.cs): pre-room it
+  stores ChosenLevel and loads the lobby; the lobby (MultiplayerBootstrap.Start) sees
+  HasChosenLevel && no queued join → auto-CreateRoom → host lands straight on the
+  copy-room-ID screen (lobby UI shows "Creating room..." meanwhile, new HasQueuedCreate).
+- Room full → TryLoadGameScene loads `ResolveMultiplayerScene(ChosenLevel)`:
+  **level_1 → "level_1-multiplayer"; level_2..5 pass through but are NOT MP-capable until
+  Phase B** (known, accepted). Guests clear ChosenLevel on join (master's pick wins).
+- Game over → NEW runtime-built "CHANGE LEVEL" button (EndMenuManager clones the leave
+  button; persistent onClick wiped via `new ButtonClickedEvent()` — persistent calls can't
+  be removed at runtime; renamed to dodge ApplyDesignedGameOverArt's name filter; inserted
+  into the gamepad `buttons` array between Replay and Leave; rows re-laid at y=-100/-185/-270
+  scale 2.0). Master/SP only. → `GameManager.RequestChangeLevel()`: lock RPC to guest,
+  dismiss/unfreeze, `LoadSceneDeferred("level_menu")` (LoadMainMenuScene refactored onto it).
+- In-room re-pick: master's manual level_menu load drags the guest via PUN's
+  `NewSceneLoaded → SetLevelInPropsIfSynced` (verified in PhotonNetworkPart.cs:1468); guest
+  sees "HOST IS PICKING THE LEVEL...", their level clicks are swallowed by HandleLevelPick;
+  master's pick → PhotonNetwork.LoadLevel moves both. Guest rides timeScale=0 through
+  level_menu harmlessly (GameManager.Awake's timeScale=1 safety net catches the next scene).
+- Also fixed in passing: `LoadRandomScene` used stale build indices (2..5 = could load
+  level_1-multiplayer/level_menu!) — now picks "level_1..5" by name; pinned to level_1 in
+  the 1v1 flows until Phase B.
+
+**Files:** NEW scripts/Multiplayer/MultiplayerLevelSelection.cs; edited SceneLoader.cs,
+MainMenuUI.cs (buttons now take UnityAction; ReadRoomFromUrl made public on Bootstrap),
+BotDifficultyUI.cs (mode split in Start; stepper input gated on `_valueText != null`),
+MultiplayerBootstrap.cs, MultiplayerLobbyUI.cs, Game/GameManager.cs, EndMenuManager.cs.
+No scene or prefab edits — everything runtime-built.
+
+**Verified (single-editor automated smoke, all PASS):** SP level_menu unchanged (stepper
+present); pick mode UI correct; HandleLevelPick("level_3") → lobby → Photon connect →
+auto-created room as master with choice preserved; SP game-over CHANGE LEVEL exists with
+correct label + nav array [Replay|ChangeLevel|LeaveLevel], click at timeScale=0 →
+unfreezes → level_menu in SP mode; pause menu has NO ChangeLevel button (guard works).
+Console clean (only pre-existing UISprite noise). **NOT yet verified:** everything
+two-peer (Phase D), and any real human playtest — see checklist in the entry below /
+NEXT_PHASE_SPEC §3.
+
 ### 2026-08-01 (later) — S3 KICKOFF: branch + recon + plan (retrofit decision made)
 
 > Branch **`feature/mp-level-select`** off Multiplayer@75e71180 (PR #7 = S1/S2 merged;

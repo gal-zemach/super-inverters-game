@@ -126,6 +126,7 @@ namespace Multiplayer
             bool inRoom = PhotonNetwork.InRoom;
             bool roomFull = inRoom && PhotonNetwork.CurrentRoom.PlayerCount >= PhotonNetwork.CurrentRoom.MaxPlayers;
             bool autoJoinPending = bootstrap != null && bootstrap.HasQueuedJoin;
+            bool autoCreatePending = bootstrap != null && bootstrap.HasQueuedCreate && !inRoom;
 
             if (backButton != null)
                 backButton.SetActive(!roomFull);
@@ -181,6 +182,20 @@ namespace Multiplayer
             }
 
             sharePanel.SetActive(false);
+
+            // S3 auto-host (level picked before the lobby): don't flash the
+            // Browse layout while the create round-trip is in flight.
+            if (autoCreatePending)
+            {
+                EnsureLayout(LobbyLayout.Minimal);
+                SetStatus(string.IsNullOrEmpty(bootstrap.LastLobbyError)
+                    ? "Creating room..."
+                    : bootstrap.LastLobbyError);
+                hostPanel.SetActive(false);
+                guestPanel.SetActive(false);
+                return;
+            }
+
             if (autoJoinPending)
             {
                 EnsureLayout(LobbyLayout.Minimal);

@@ -67,6 +67,7 @@ namespace Game {
 		private static bool s_matchStartCountdownPlayed;
 		private static bool s_pendingExitToMainMenu;
 		private const string MainMenuSceneName = "main_menu";
+		private const string LevelMenuSceneName = "level_menu";
 		
 		
 		void Awake ()
@@ -784,6 +785,45 @@ namespace Game {
 			ReloadMatchScene();
 		}
 
+		// Game-over "Change Level" (S3): back to the level-select screen. In
+		// multiplayer only the master re-picks; the master's manual scene load
+		// updates the synced-scene room property (PUN NewSceneLoaded), which
+		// drags the guest into level_menu too — their level buttons are inert
+		// there, and the master's pick moves both peers via PhotonNetwork.LoadLevel.
+		// The load MUST go through the deferred async runner: a synchronous
+		// LoadScene on the game-over path is the exact pattern behind the
+		// documented 6000.4-macOS native deadlock (see LoadMainMenuScene).
+		public void RequestChangeLevel()
+		{
+			if (PhotonNetwork.InRoom && !PhotonNetwork.IsMasterClient) return;
+
+			// Close the guest-Replay race: their end-menu buttons stay live for
+			// the second or two the master spends hopping to level_menu, and a
+			// guest Replay in that window locally reloads the old level.
+			if (PhotonNetwork.InRoom && photonView != null)
+				photonView.RPC(nameof(RPCLockEndMenuForLevelPick), RpcTarget.Others);
+
+			DismissEndGamePresentation();
+			RestoreGameplayTimeScale();
+			PrepareScoresForRematch();
+			roundEnded = false;
+			LoadSceneDeferred(LevelMenuSceneName);
+		}
+
+		[PunRPC]
+		private void RPCLockEndMenuForLevelPick()
+		{
+			if (_endGameMenu == null) return;
+
+			// The gamepad path (EndMenuManager.CheckButton) calls onClick.Invoke()
+			// directly, which ignores Button.interactable — disable the component
+			// to actually lock the menu, and grey the buttons for mouse/visuals.
+			var endMenuNav = _endGameMenu.GetComponent<EndMenuManager>();
+			if (endMenuNav != null) endMenuNav.enabled = false;
+			foreach (var button in _endGameMenu.GetComponentsInChildren<UnityEngine.UI.Button>(true))
+				button.interactable = false;
+		}
+
 		public void RequestNetworkedExitToMainMenu()
 		{
 			DismissEndGamePresentation();
@@ -874,10 +914,15 @@ namespace Game {
 			s_matchStartCountdownPlayed = false;
 			s_pendingExitToMainMenu = false;
 			CountdownActive = false;
+			LoadSceneDeferred(MainMenuSceneName);
+		}
+
+		private static void LoadSceneDeferred(string sceneName)
+		{
 			if (s_menuLoadRunner != null) return; // a load is already in flight
-			s_menuLoadRunner = new GameObject("MainMenuLoadRunner");
+			s_menuLoadRunner = new GameObject("DeferredSceneLoadRunner");
 			Object.DontDestroyOnLoad(s_menuLoadRunner);
-			s_menuLoadRunner.AddComponent<DeferredSceneLoader>().Load(MainMenuSceneName);
+			s_menuLoadRunner.AddComponent<DeferredSceneLoader>().Load(sceneName);
 		}
 
 		// Survives the scene swap (DontDestroyOnLoad) so the async load can't lose its
